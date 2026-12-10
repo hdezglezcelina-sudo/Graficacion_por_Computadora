@@ -37,9 +37,28 @@ Pila pila_estados;
 PilaTransformaciones pila_transformaciones;
 
 GLuint fondo, botones[TOTAL_OPCIONES], botones_sel[TOTAL_OPCIONES];
-GLuint boton_cerrar;
 int opcion = ANIMACION; // guarda cual de las opciones esta seleccionada (animacion=0, jardin=1)
 int ejecutando = 0;
+
+
+// prototipos de funciones
+void pila_iniciar(Pila *pila);
+void pila_push(Pila *pila, enum Estado estado);
+void pila_pop(Pila *pila, enum Estado *estado);
+enum Estado pila_cima(Pila *pila);
+void pila_Transformaciones_push(PilaTransformaciones *pila, enum Estado anterior, enum Estado nuevo);
+void cambiar_estado(enum Estado nuevo);
+void volver_estado(void);
+void cambiar_escena(void);
+GLuint cargar_img(const char *archivo);
+void mostrar_imagen(GLuint textura, float x, float y, float ancho, float alto);
+void display(void);
+void reshape(int ancho, int alto);
+void keyboard01(unsigned char tecla, int x, int y);
+void specialKeys(int tecla, int x, int y);
+void Init(void);
+
+
 
 void pila_iniciar(Pila *pila){
     pila->cima = 0;
@@ -163,8 +182,6 @@ void display(void){
         }
     }
 
-    /* Boton para cerrar el programa */
-    mostrar_imagen(boton_cerrar, 2475, 20, 65, 65);
 
     glDisable(GL_TEXTURE_2D);
 
@@ -207,19 +224,6 @@ void specialKeys(int tecla, int x, int y){
     glutPostRedisplay();
 }
 
-void mouse(int boton, int estado, int x, int y){
-
-    if (boton == GLUT_LEFT_BUTTON && estado == GLUT_DOWN){
-
-        float mouseX = (float)x * ANCHO_PANTALLA / glutGet(GLUT_WINDOW_WIDTH);
-        float mouseY = (float)y * ALTO_PANTALLA / glutGet(GLUT_WINDOW_HEIGHT);
-
-        if (mouseX >= 2475 && mouseX <= 2540 &&
-            mouseY >= 20 && mouseY <= 85){
-            exit(0);
-        }
-    }
-}
 
 void Init(void){
     glClearColor(0, 0, 0, 1);
@@ -227,13 +231,12 @@ void Init(void){
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
-    fondo = cargar_img("fondo_menu.png");
-    boton_cerrar = cargar_img("btn_cerrar.png");
+    fondo = cargar_img("../../assets/fondo_menu.png");
 
-    botones[ANIMACION] = cargar_img("btn_anim.png");
-    botones_sel[ANIMACION] = cargar_img("btn_anim_sel.png");
-    botones[JARDIN] = cargar_img("btn_juego.png");
-    botones_sel[JARDIN] = cargar_img("btn_juego_sel.png");
+    botones[ANIMACION] = cargar_img("../../assets/btn_anim.png");
+    botones_sel[ANIMACION] = cargar_img("../../assets/btn_anim_sel.png");
+    botones[JARDIN] = cargar_img("../../assets/btn_juego.png");
+    botones_sel[JARDIN] = cargar_img("../../assets/btn_juego_sel.png");
 }
 
 int main(int argc, char **argv){
@@ -257,7 +260,6 @@ int main(int argc, char **argv){
     glutReshapeFunc(reshape);
     glutKeyboardFunc(keyboard01);
     glutSpecialFunc(specialKeys);
-    glutMouseFunc(mouse);
 
     glutMainLoop();
     return 0;

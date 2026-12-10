@@ -10,7 +10,7 @@
 #define VIDA_ZOMBIE 18
 #define VELOCIDAD_ZOMBIE 1.0f
 #define TIEMPO_MATAR_PLANTA 2.0f
-#define VIDA_JEFE (VIDA_ZOMBIE * 5)
+#define VIDA_JEFE (VIDA_ZOMBIE * 10)
 #define TAMANO_JEFE 10.0f
 
 typedef struct Zombie{
@@ -33,6 +33,7 @@ typedef struct Zombie{
 Zombie colaZombies[TOTAL_ZOMBIES];
 int frenteZombies = 0;
 int finalZombies = 0;
+int zombiesMuertos = 0;
 
 // Zombies que ya aparecieron(arreglo)
 Zombie zombiesActivos[TOTAL_ZOMBIES];
@@ -95,9 +96,8 @@ void inicializar_jefe(void){
     zombieJefe = (Zombie){0};
     zombieJefe.x = (18.46f + 1.0f) * escalaZombies;
     zombieJefe.y = 0.45f * escalaZombies;
-    zombieJefe.fila = rand() % FILAS_JARDIN + 1;
-    zombieJefe.z = (INICIO_Z + (zombieJefe.fila - 0.5f) * (PROFUNDIDAD_JARDIN / FILAS_JARDIN)) * escalaZombies;
     zombieJefe.fila = 4;
+    zombieJefe.z = (INICIO_Z + (zombieJefe.fila - 0.5f) * (PROFUNDIDAD_JARDIN / FILAS_JARDIN)) * escalaZombies;
     zombieJefe.vida = VIDA_JEFE;
     zombieJefe.activo = true;
     jefeActivo = true;
@@ -123,6 +123,7 @@ void restar_vida_zombie(int indice, int danio){
 
     if (zombie->vida <= 0){
         zombie->activo = false;
+        zombiesMuertos++; // suma de zombies muertos
     }
 }
 
@@ -216,7 +217,7 @@ void actualizar_zombies(float tiempoEntreActualizaciones){
         zombie->movimiento += tiempoEntreActualizaciones * 5.0f;
         zombie->y = (0.45f + sinf(zombie->movimiento) * 0.05f) * escalaZombies;
 
-        if (zombie->x < -19.46f * escalaZombies ||+zombie->x > 52.0f * escalaZombies){ // desaparecer al salir del jardin
+        if (zombie->x > 52.0f * escalaZombies){
             zombie->activo = false;
         }
     }
@@ -264,7 +265,6 @@ void dibujar_barra_jefe(void){
     DrawText("JEFE", x - 55, y - 2, 22, RED);
     DrawRectangle(x, y, anchoBarra, altoBarra, DARKGRAY);
     DrawRectangle(x, y, anchoBarra * porcentaje, altoBarra, colorVida);
-    DrawRectangleLines(x, y, anchoBarra, altoBarra, BLACK);
     DrawText(TextFormat("%d / %d", zombieJefe.vida, VIDA_JEFE), x + 95, y + 3, 16, WHITE);
 }
 // dibuja los zombies con su modelo 3d

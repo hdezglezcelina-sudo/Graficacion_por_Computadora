@@ -90,6 +90,11 @@ void funcion_disparo(int indice, float tiempoEntreActualizaciones, float escala,
 // funcion que simula movimiento y colisiones de los proyectiles
 void actualizar_proyectiles_plantas(float tiempoEntreActualizaciones, float escala){
 
+    float xInicial = INICIO_X * escalaZombies;
+    float xFinal = (INICIO_X + ANCHO_JARDIN) * escalaZombies;
+    float zInicial = INICIO_Z * escalaZombies;
+    float zFinal = (INICIO_Z + PROFUNDIDAD_JARDIN) * escalaZombies;
+
     for (int i = 0; i < MAX_PROYECTILES; i++){
         ProyectilPlanta *proyectil = &proyectilesPlantas[i];
 
@@ -106,7 +111,7 @@ void actualizar_proyectiles_plantas(float tiempoEntreActualizaciones, float esca
 
             if (!zombiesActivos[j].activo || zombiesActivos[j].fila != proyectil->fila + 1) continue; // ignora zombies inactivos o de otra fila
 
-            if (zombiesActivos[j].x >= proyectil->posicion.x - 0.05f && zombiesActivos[j].x <= proyectil->posicion.x + 0.05f){
+            if (zombiesActivos[j].x >= proyectil->posicion.x - 0.35f * escalaZombies && zombiesActivos[j].x <= proyectil->posicion.x + 0.35f * escalaZombies){
 
                 restar_vida_zombie(j, proyectil->danio);
                 if (proyectil->alentar){
@@ -119,7 +124,8 @@ void actualizar_proyectiles_plantas(float tiempoEntreActualizaciones, float esca
         }
 
         if (proyectil->activo && jefeActivo && zombieJefe.activo &&
-            abs((proyectil->fila + 1) - zombieJefe.fila) <= 3){
+            abs((proyectil->fila + 1) - zombieJefe.fila) <= 3 &&
+            zombieJefe.x >= xInicial && zombieJefe.x < xFinal && zombieJefe.z >= zInicial && zombieJefe.z < zFinal){
 
             float radioJefe = 0.45f * TAMANO_JEFE * escalaZombies;
 
@@ -153,10 +159,10 @@ void dibujar_proyectiles_plantas(void){
             continue;
         }
         if (proyectilesPlantas[i].cubo){
-            DrawCube(proyectilesPlantas[i].posicion, 0.005f, 0.005f , 0.005f , proyectilesPlantas[i].color);
+            DrawCube(proyectilesPlantas[i].posicion, 0.15f, 0.15f , 0.15f , proyectilesPlantas[i].color);
         }
         else{
-            DrawSphere(proyectilesPlantas[i].posicion, 0.004f , proyectilesPlantas[i].color);
+            DrawSphere(proyectilesPlantas[i].posicion, 0.12f , proyectilesPlantas[i].color);
         }
     }
 }

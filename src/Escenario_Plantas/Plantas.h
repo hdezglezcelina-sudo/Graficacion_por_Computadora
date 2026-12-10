@@ -1,7 +1,10 @@
+#ifndef PLANTAS_H
+#define PLANTAS_H
 // Plantas en listas, aquí anima, elimina, dibuja etc las plantas
 #include <string.h>
 #include <stdlib.h>
 #include <math.h>
+#include "Rayo_Click.h"
 
 #define TOTAL_PLANTAS 10
 #define MAX_PLANTAS 5 
@@ -34,6 +37,7 @@ float tiempoAnimacion = 0;
 int solesDisponibles = 100000;
 
 //prototipos de funciones
+void planta_siguiendo_mouse(Vector2 mouse, Camera3D camara, float escala);
 int es_planta(Planta *planta, const char *nombre);
 void quitar_planta(int indice);
 void normalizar(Planta *planta);
@@ -46,7 +50,7 @@ int esta_seleccionada(NodoPlanta *lista, Planta *planta);
 bool alternar_planta(NodoPlanta **lista, Planta *planta);
 Planta *obtener_planta_patio(NodoPlanta *lista, int indice);
 void liberar_lista_plantas(NodoPlanta *lista);
-void dibujar_modelo(Planta *planta, float x, float y);
+void dibujar_modelo_3D(Planta *planta, float x, float y);
 float rebote_planta(float tiempo, int indice, float escala);
 float escala_planta_jardin(Planta *planta, float escala);
 void dibujar_plantas_sembradas(float escala);
@@ -84,22 +88,22 @@ void normalizar(Planta *planta){
 
     planta->escala = 1.0f / mayor;
 
-    planta->posicion = (Vector3){ -centro.x * planta->escala, -centro.y * planta->escala, -centro.z * planta->escala };
+    planta->posicion = (Vector3){ -centro.x * planta->escala, -centro.y * planta->escala +0.5f, -centro.z * planta->escala };
 }
 
 // cargar los modelos de todas las plantas disponibles en el juego y sus datos (en arreglo)
 void cargar_plantas(Planta plantas[]){
 
-    plantas[0] = (Planta){"Carnivora morada",150,"modelos_3d/carnivora_morada.glb"};
-    plantas[1] = (Planta){"Hongo hipno",75,"modelos_3d/hongo_hipno.glb"};
-    plantas[2] = (Planta){"Batatamina",125,"modelos_3d/batatamina_.glb"};
-    plantas[3] = (Planta){"Lanzaguisantes azul",175,"modelos_3d/lanzaG_azuul.glb"};
-    plantas[4] = (Planta){"Mininocturnas",150,"modelos_3d/mininocturnas.glb"};
-    plantas[5] = (Planta){"Lanzaguisantes",100,"modelos_3d/Lguizantes.glb"};
-    plantas[6] = (Planta){"Girasol",50,"modelos_3d/Girasol.glb"};
-    plantas[7] = (Planta){"Nuez",50,"modelos_3d/nuez.glb"};
-    plantas[8] = (Planta){"Jalapeno",125,"modelos_3d/jalapeno.glb"};
-    plantas[9] = (Planta){"Maiz",100,"modelos_3d/maiz.glb"};
+    plantas[0] = (Planta){"Carnivora morada",150,"../../assets/modelos_3d/carnivora_morada.glb"};
+    plantas[1] = (Planta){"Hongo hipno",75,"../../assets/modelos_3d/hongo_hipno.glb"};
+    plantas[2] = (Planta){"Batatamina",125,"../../assets/modelos_3d/batatamina_.glb"};
+    plantas[3] = (Planta){"Lanzaguisantes azul",175,"../../assets/modelos_3d/lanzaG_azuul.glb"};
+    plantas[4] = (Planta){"Mininocturnas",150,"../../assets/modelos_3d/mininocturnas.glb"};
+    plantas[5] = (Planta){"Lanzaguisantes",100,"../../assets/modelos_3d/Lguizantes.glb"};
+    plantas[6] = (Planta){"Girasol",50,"../../assets/modelos_3d/Girasol.glb"};
+    plantas[7] = (Planta){"Nuez",50,"../../assets/modelos_3d/nuez.glb"};
+    plantas[8] = (Planta){"Jalapeno",125,"../../assets/modelos_3d/jalapeno.glb"};
+    plantas[9] = (Planta){"Maiz",100,"../../assets/modelos_3d/maiz.glb"};
 
     for (int i = 0; i < TOTAL_PLANTAS; i++){
 
@@ -224,11 +228,11 @@ void liberar_lista_plantas(NodoPlanta *lista){
 }
 
 // dibujar las plantas en los cuadros cafes de la seleccion de plantas a jugar
-void dibujar_modelo(Planta *planta, float x, float y){ // coordenadas del lugar donde se dibujara la planta (cuadro cafe)
+void dibujar_modelo_3D(Planta *planta, float x, float y){ // coordenadas del lugar donde se dibujara la planta (cuadro cafe)
 
     float escalaFinal = planta->escala * 0.80f;
 
-    Vector3 posicion = {x + planta->posicion.x * 0.80f , y + planta->posicion.y * 0.80f , planta->posicion.z * 0.80f};
+    Vector3 posicion = {x + planta->posicion.x * 0.80f , y + planta->posicion.y * 0.80f - 0.5, planta->posicion.z * 0.80f};
     Vector3 ejeRotacion = {0, 1, 0};
     Vector3 escala = {escalaFinal, escalaFinal, escalaFinal};
 
@@ -271,10 +275,14 @@ void dibujar_plantas_sembradas(float escala){
 
         Planta *planta = jardin[i].planta;
         float escalaFinal = escala_planta_jardin(planta, escala);
+        float factorPosicion = escalaFinal / planta->escala;
         float ajusteAltura = 0; // por errores lo agregue (se veia solo la mitad del LG azul)
 
         if (es_planta(planta, "Lanzaguisantes azul")){
-            ajusteAltura = 0.018f;
+            ajusteAltura = 0.03f;
+        }
+        if (es_planta(planta, "Hongo hipno")){
+            ajusteAltura = 0.03f;
         }
         if (es_planta(planta, "Nuez")){
             ajusteAltura = -0.025f;
@@ -289,8 +297,9 @@ void dibujar_plantas_sembradas(float escala){
             rotacion -= 90.0f;
         }
 
-        Vector3 posicion = { jardin[i].posicion.x, jardin[i].posicion.y + ajusteAltura + rebote_planta(tiempoAnimacion, i, escala),
-            jardin[i].posicion.z
+        Vector3 posicion = { jardin[i].posicion.x + planta->posicion.x * factorPosicion,
+            jardin[i].posicion.y + planta->posicion.y * factorPosicion + ajusteAltura + rebote_planta(tiempoAnimacion, i, escala),
+            jardin[i].posicion.z + planta->posicion.z * factorPosicion
         };
         Vector3 ejeRotacion = {0, 1, 0};
         Vector3 tamanio = {escalaFinal, escalaFinal, escalaFinal};
@@ -298,3 +307,30 @@ void dibujar_plantas_sembradas(float escala){
         DrawModelEx(planta->modelo, posicion, ejeRotacion, rotacion, tamanio, WHITE);
     }
 }
+
+// dibuja la planta seleccionada y hace que siga el mouse
+void planta_siguiendo_mouse(Vector2 mouse, Camera3D camara, float escala){
+    Vector3 punto;
+    if (!punto_suelo(mouse, camara, &punto)) return;
+
+    float Tam_FinalPlanta = escala_planta_jardin(plantaSeleccionada, escala);
+    float factorPosicion = Tam_FinalPlanta / plantaSeleccionada->escala;
+    float rotacion = 90;
+
+    if (es_planta(plantaSeleccionada, "Carnivora morada") || es_planta(plantaSeleccionada, "Mininocturnas")){
+        rotacion += 180;
+    }
+    if (es_planta(plantaSeleccionada, "Lanzaguisantes")){
+        rotacion -= 90;
+    }
+
+    DrawModelEx(plantaSeleccionada->modelo,
+        (Vector3){punto.x + plantaSeleccionada->posicion.x * factorPosicion,
+            0.03f + plantaSeleccionada->posicion.y * factorPosicion + rebote_planta(tiempoAnimacion, 0, escala),
+            punto.z + plantaSeleccionada->posicion.z * factorPosicion},
+        (Vector3){0, 1, 0}, rotacion,
+        (Vector3){Tam_FinalPlanta, Tam_FinalPlanta, Tam_FinalPlanta}, WHITE
+    );
+}
+
+#endif
