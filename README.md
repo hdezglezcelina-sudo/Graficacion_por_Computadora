@@ -2,7 +2,7 @@ Instrucciones de clonación
 
   Abrir Git Bash en la carpeta donde quieras guardar el proyecto, ejemplo:
     cd /c/Users/usuario/Documents
-  Ejecuta: git clone https://github.com/hdezglezcelina sudo/Graficacion_por_Computadora.git
+  Ejecuta: git clone https://github.com/hdezglezcelina-sudo/Graficacion_por_Computadora.git
   Entrar a la carpeta: cd Graficacion_por_Computadora
 
 
