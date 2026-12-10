@@ -7,6 +7,8 @@
 #define MINIAUDIO_IMPLEMENTATION
 #include "miniaudio.h"
 #include "Variables.h"
+#include "granjera_OG.h"
+#include "../main/BotonesControl.h"
 
 // prototipos
 static void Dib_Rectangulo(float x, float y, float ancho, float alto);
@@ -15,14 +17,25 @@ static float calcular_transparencia(float inicio, float fin, int desaparece);
 static int en_tiempo(float inicio, float fin);
 static void compilar_combate(void);
 static void lanzar_combate(void);
+static void dibujar_botones(void);
+static void mouse_control(int boton, int estado, int x, int y);
+static void reiniciar_animacion(void);
+static void keyboard01(unsigned char tecla, int x, int y);
+static void dibujar_granjera_animada(Pose pose);
+static void cubrir_con_luz(float alfa);
 
-//  AUDIO
+static GLuint imagenesInterfaz[4];
+static ma_uint64 posicion_musica = 0;
+static const float altura_granjera_animacion = 15.3f;
+
+// AUDIO
 // inicia y configura el audio
 static void iniciar_audio(void){
     if (ma_engine_init(NULL, &motor) != MA_SUCCESS){
         return;
     }
-    if (ma_sound_init_from_file(&motor, "music.wav", MA_SOUND_FLAG_STREAM, NULL, NULL, &musica) != MA_SUCCESS){
+
+    if (ma_sound_init_from_file(&motor, "../../assets/music.wav", MA_SOUND_FLAG_STREAM, NULL, NULL, &musica) != MA_SUCCESS){
         return;
     }
 
@@ -37,7 +50,7 @@ static void sonido(const char *archivo){
     }
 }
 
-// pasar a otro .c 
+// pasar a otro .c
 static void compilar_combate(void){
 #ifdef _WIN32
     system("cd /d \"..\\Escenario_Plantas\" && gcc Jardin3D.c -o Jardin3D.exe -I\"C:/raylib/raylib/src\" -L\"C:/raylib/raylib/build/raylib\" -lraylib -lopengl32 -lgdi32 -lwinmm");
@@ -113,8 +126,51 @@ static void copiar_puntos_dibujo(InfoDibujos *dibujo, const void *arr, size_t ta
 }
 
 
+// GRANJERA
+// paleta de la granjera (19 colores)
+static const GLubyte colores_granjera[19][3] = {
+    {47,21,19},{67,32,23},{150,76,42},{214,135,69},{234,166,77},
+    {250,203,115},{186,103,59},{91,43,33},{121,58,38},{57,27,20},
+    {182,115,59},{158,88,50},{128,65,36},{251,203,153},{38,49,88},
+    {27,20,34},{142,97,74},{59,88,138},{197,156,116}
+};
+
+// carga los puntos de la granjera desde Puntos_Granjera.txt
+static int cargar_granjera(void){
+    FILE *archivo = fopen("Puntos_Granjera.txt", "r");
+    int x, y, color;
+
+    if (!archivo){
+        printf("No se pudo abrir Puntos_Granjera.txt\n");
+        return 0;
+    }
+
+    Dib_granjera.lista_puntos = malloc(sizeof(Punto) * 5000);
+    if (!Dib_granjera.lista_puntos){
+        fclose(archivo);
+        return 0;
+    }
+
+    Dib_granjera.lista_colores = colores_granjera;
+    Dib_granjera.cantidad_puntos = 0;
+    Dib_granjera.coord_min_x = 1000000;
+    Dib_granjera.coord_min_y = 1000000;
+    Dib_granjera.coord_max_x = -1;
+    Dib_granjera.coord_max_y = -1;
+
+    while (fscanf(archivo, "%d %d %d", &x, &y, &color) == 3 && Dib_granjera.cantidad_puntos < 5000){
+        if (color >= 0 && color < 19){
+            agregar_punto_Dibujo(&Dib_granjera, x, y, color);
+        }
+    }
+
+    fclose(archivo);
+    return Dib_granjera.cantidad_puntos > 0;
+}
+
+
 // CASA (ESCENA)
-// Carga los puntos de la casa desde archivo
+// carga los puntos de la casa desde archivo
 static int cargar_casa(void){
     FILE *archivo = fopen("Puntos_CasaAnimacion_Pixel.txt", "r");
     char linea[150];
@@ -122,11 +178,12 @@ static int cargar_casa(void){
 
     if (!archivo){
         return 0;
-    } 
+    }
 
     while (fgets(linea, sizeof(linea), archivo) && total_casa < 40000){
         if (sscanf(linea, "%d %d %d", &punto.x, &punto.y, &punto.id_color) == 3) casa[total_casa++] = punto;
     }
+
     fclose(archivo);
     return 1;
 }
@@ -163,7 +220,7 @@ static void dibujar_resplandor(float x, float y, float rojo, float verde, float 
     gluDeleteQuadric(disco);
 }
 
-// dibuja un rectangulo y coloca la imagen como textura sobre él (sirve para sol, luna, logo, vs.png y patio.png)
+// dibuja un rectangulo y coloca la imagen como textura sobre el (sirve para sol, luna, logo, vs.png y patio.png)
 static void dibujar_imagen(GLuint textura, float x, float y, float ancho, float alto, float alpha){
     float izquierda = x - ancho / 2;
     float derecha = x + ancho / 2;
@@ -188,12 +245,39 @@ static void dibujar_imagen(GLuint textura, float x, float y, float ancho, float 
     glDisable(GL_TEXTURE_2D);
 }
 
-// Tapa toda la pantalla con un color (sirve para noche y truenos)
+// tapa toda la pantalla con un color (sirve para noche y truenos)
 static void cubrir(float rojo, float verde, float azul, float alfa){
     glColor4f(rojo, verde, azul, alfa);
     glBegin(GL_QUADS);
     Dib_Rectangulo(0, 0, ESCENA_COLUM, ESCENA_FILAS);
     glEnd();
+}
+
+// dibuja el rectangulo de noche con luz ambiental y difusa
+// la iluminacion solo se activa mientras se dibuja este rectangulo
+static void cubrir_con_luz(float alfa){
+    if (alfa <= 0.0f) return;
+
+    glPushAttrib(GL_ENABLE_BIT | GL_CURRENT_BIT | GL_LIGHTING_BIT | GL_COLOR_BUFFER_BIT);
+
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    glDisable(GL_TEXTURE_2D);
+    glEnable(GL_LIGHTING);
+    glEnable(GL_LIGHT0);
+    glEnable(GL_COLOR_MATERIAL);
+
+    glColorMaterial(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE);
+
+    glColor4f(0.15f, 0.20f, 0.65f, alfa);
+
+    glBegin(GL_QUADS);
+    glNormal3f(0.0f, 0.0f, 1.0f);
+    Dib_Rectangulo(0, 0, ESCENA_COLUM, ESCENA_FILAS);
+    glEnd();
+
+    glPopAttrib();
 }
 
 // dibuja cuadritos rojos que simulan sangre
@@ -221,7 +305,7 @@ static void dibujar_lluvia(void){
     glEnd();
 }
 
-// mueve las gotas de lluvia y actualiza sus coordenadas para la animación de lluvia
+// mueve las gotas de lluvia y actualiza sus coordenadas para la animacion de lluvia
 static void mover_lluvia(float delta){
     int indice;
 
@@ -248,7 +332,7 @@ static void dibujar_dialogo(float x, float y, const char *texto){
         glPushMatrix();
             glLoadIdentity();
 
-            glColor3f(1, 1, 1);   // blanco, para que se vea sobre la noche
+            glColor3f(1, 1, 1);
             glRasterPos2f(x, y);
             for (const char *c = texto; *c != '\0'; c++){
                 glutBitmapCharacter(GLUT_BITMAP_HELVETICA_18, *c);
@@ -258,6 +342,142 @@ static void dibujar_dialogo(float x, float y, const char *texto){
         glMatrixMode(GL_PROJECTION);
     glPopMatrix();
     glMatrixMode(GL_MODELVIEW);
+}
+
+// dibuja un boton de control (pausar, cerrar, etc)
+static void dibujar_boton_control(int indice, GLuint textura){
+    RectanguloBotonControl boton = BotonesControl_posicion(indice, ancho_ventana);
+    float x = boton.x;
+    float y = boton.y;
+    float ancho = boton.width;
+    float alto = boton.height;
+
+    glEnable(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D, textura);
+    glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+
+    glBegin(GL_QUADS);
+    glTexCoord2f(0, 0);
+    glVertex2f(x, y);
+    glTexCoord2f(1, 0);
+    glVertex2f(x + ancho, y);
+    glTexCoord2f(1, 1);
+    glVertex2f(x + ancho, y + alto);
+    glTexCoord2f(0, 1);
+    glVertex2f(x, y + alto);
+    glEnd();
+
+    glDisable(GL_TEXTURE_2D);
+}
+
+// dibuja los cuatro controles
+static void dibujar_botones(void){
+    GLint viewport[4];
+    int ancho = glutGet(GLUT_WINDOW_WIDTH);
+    int alto = glutGet(GLUT_WINDOW_HEIGHT);
+
+    glGetIntegerv(GL_VIEWPORT, viewport);
+    glPushAttrib(GL_ENABLE_BIT | GL_VIEWPORT_BIT | GL_CURRENT_BIT);
+
+    glViewport(0, 0, ancho, alto);
+
+    glMatrixMode(GL_PROJECTION);
+    glPushMatrix();
+    glLoadIdentity();
+    gluOrtho2D(0, ancho, alto, 0);
+
+    glMatrixMode(GL_MODELVIEW);
+    glPushMatrix();
+    glLoadIdentity();
+
+    dibujar_boton_control(BOTON_CONTROL_SALIR, imagenesInterfaz[0]);
+    dibujar_boton_control(BOTON_CONTROL_REPRODUCIR_PAUSAR, pausado ? imagenesInterfaz[2] : imagenesInterfaz[1]);
+    dibujar_boton_control(BOTON_CONTROL_REINICIAR, imagenesInterfaz[3]);
+
+    glPopMatrix();
+
+    glMatrixMode(GL_PROJECTION);
+    glPopMatrix();
+
+    glMatrixMode(GL_MODELVIEW);
+    glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+    glPopAttrib();
+}
+
+// detecta los clics en los botones
+static void mouse_control(int boton, int estado, int x, int y){
+    AccionBotonControl accion;
+
+    if (boton != GLUT_LEFT_BUTTON || estado != GLUT_DOWN) return;
+
+    accion = BotonesControl_detectar((float)x, (float)y, 1, ancho_ventana, &pausado, 1);
+
+    if (accion == ACCION_SALIR){
+        exit(0);
+    }
+    else if (accion == ACCION_PAUSAR){
+        if (audio_ok){
+            ma_sound_get_cursor_in_pcm_frames(&musica, &posicion_musica);
+            ma_sound_stop(&musica);
+        }
+    }
+    else if (accion == ACCION_REPRODUCIR){
+        if (audio_ok){
+            ma_sound_seek_to_pcm_frame(&musica, posicion_musica);
+            ma_sound_start(&musica);
+        }
+    }
+    else if (accion == ACCION_REINICIAR){
+        reiniciar_animacion();
+    }
+}
+
+static void keyboard01(unsigned char tecla, int x, int y){
+    if (tecla == 'p' || tecla == 'P'){
+        pausado = !pausado;
+
+        if (pausado){
+            if (audio_ok){
+                ma_sound_get_cursor_in_pcm_frames(&musica, &posicion_musica);
+                ma_sound_stop(&musica);
+            }
+        }
+        else{
+            if (audio_ok){
+                ma_sound_seek_to_pcm_frame(&musica, posicion_musica);
+                ma_sound_start(&musica);
+            }
+        }
+
+        glutPostRedisplay();
+    }
+}
+
+// reinicia la animacion
+static void reiniciar_animacion(void){
+    tiempo = 0.0f;
+    pausado = 0;
+    posicion_musica = 0;
+
+    sono_intro = 0;
+    sono_trueno1 = 0;
+    sono_trueno2 = 0;
+    sono_trueno3 = 0;
+    sono_trueno4 = 0;
+    sono_zombies1 = 0;
+    sono_zombies2 = 0;
+    sono_zombies3 = 0;
+    sono_relampagos = 0;
+    combate_lanzado = 0;
+
+    if (audio_ok){
+        ma_sound_stop(&musica);
+        ma_sound_seek_to_pcm_frame(&musica, 0);
+        ma_sound_start(&musica);
+        ma_sound_set_volume(&musica, 1.0f);
+    }
+
+    glutPostRedisplay();
 }
 
 // transparencia, aparece poco a poco al inicio o desaparece
@@ -283,6 +503,7 @@ static Pose caminar(float inicio, float fin, float x_inicial, float x_final, int
     }
 
     pose.visible = 1;
+
     // ida o vuelta
     if (x_final >= x_inicial){
         pose.direccion = 1.0f;
@@ -290,7 +511,9 @@ static Pose caminar(float inicio, float fin, float x_inicial, float x_final, int
     else{
         pose.direccion = -1.0f;
     }
-    pose.x = x_inicial + (x_final - x_inicial) * porcentaje_escena(inicio, fin); // se mueve en x(izq der)
+
+    pose.x = x_inicial + (x_final - x_inicial) * porcentaje_escena(inicio, fin);
+
     // personaje todavia esta caminando?
     if (tiempo < fin){
         pose.caminando = 1;
@@ -298,12 +521,13 @@ static Pose caminar(float inicio, float fin, float x_inicial, float x_final, int
     else{
         pose.caminando = 0;
     }
+
     pose.alpha = calcular_transparencia(inicio, fin, desaparece);
 
     return pose;
 }
 
-// ida y vuelta de la granjera (traer plants, regar)
+// ida y vuelta de la granjera (traer plantas, regar)
 static Pose ida_y_vuelta(float inicio, float fin, float x_inicial, float x_destino){
     float t_llega = inicio + (fin - inicio) * 0.4f;
     float t_sale = inicio + (fin - inicio) * 0.6f;
@@ -311,11 +535,11 @@ static Pose ida_y_vuelta(float inicio, float fin, float x_inicial, float x_desti
 
     if (tiempo < inicio || tiempo >= fin) return pose;
 
-    if (tiempo < t_sale){// ida
+    if (tiempo < t_sale){
         pose = caminar(inicio, t_llega, x_inicial, x_destino, 0);
         pose.fase = (tiempo < t_llega) ? FASE_IDA : FASE_PARADA;
-    } 
-    else{// vuelta
+    }
+    else{
         pose = caminar(t_sale, fin, x_destino, x_inicial, 0);
         pose.fase = FASE_VUELTA;
     }
@@ -329,7 +553,7 @@ static int en_tiempo(float inicio, float fin){
     return (tiempo >= inicio && tiempo < fin);
 }
 
-// Devuelve que tanto avanzo una escena, tipo: 0.25 va 25% de esa escena
+// devuelve que tanto avanzo una escena, tipo: 0.25 va 25% de esa escena
 static float porcentaje_escena(float inicio, float fin){
     if (tiempo <= inicio){
         return 0.0f;
@@ -341,9 +565,9 @@ static float porcentaje_escena(float inicio, float fin){
 }
 
 
-//  DIBUJO DE PERSONAJES Y OBJETOS
+// DIBUJO DE PERSONAJES Y OBJETOS
 
-// Define los cuatro vertices de un rectangulo
+// define los cuatro vertices de un rectangulo
 static void Dib_Rectangulo(float x, float y, float ancho, float alto){
     glVertex2f(x, y);
     glVertex2f(x + ancho, y);
@@ -362,7 +586,7 @@ static void dibujar_InfoDibujos(const InfoDibujos *dibujo, float x, float y, flo
     float suma_x = dibujo->coord_min_x + dibujo->coord_max_x + 1;
     float centro_x = suma_x / 2.0f;
 
-    float altura_visible = visibilidad * alto_total; // para cuando van apareciendo del suelo
+    float altura_visible = visibilidad * alto_total;
     float corte = dibujo->coord_min_y + altura_visible;
     GLubyte transparencia = (GLubyte)(alpha * 255.0f);
     int indice;
@@ -378,7 +602,13 @@ static void dibujar_InfoDibujos(const InfoDibujos *dibujo, float x, float y, flo
         const Punto *punto = &dibujo->lista_puntos[indice];
         if (punto->y >= corte) continue;
 
-        glColor4ub( dibujo->lista_colores[punto->id_color][0], dibujo->lista_colores[punto->id_color][1], dibujo->lista_colores[punto->id_color][2],transparencia );
+        glColor4ub(
+            dibujo->lista_colores[punto->id_color][0],
+            dibujo->lista_colores[punto->id_color][1],
+            dibujo->lista_colores[punto->id_color][2],
+            transparencia
+        );
+
         Dib_Rectangulo((float)punto->x, (float)punto->y, 1.0f, 1.0f);
     }
 
@@ -386,53 +616,18 @@ static void dibujar_InfoDibujos(const InfoDibujos *dibujo, float x, float y, flo
     glPopMatrix();
 }
 
-static void dibujar_granjera(Pose pose, int llorando){
-    float rebote = 0.0f, rotacion = 0.0f;
-    
-    if (pose.visible == 0) {
-        return;
-    }
-    if (pose.caminando){
-        rebote = fabsf(sinf(tiempo * 14.0f)) * 0.9f;
-        rotacion = 5.0f * sinf(tiempo * 14.0f);
-    }
-
-    float direccion = pose.direccion;
-    if (llorando == 1) {
-        direccion = 1.0f;
-    }
-    dibujar_InfoDibujos(&Dib_granjera, pose.x, PIES_Y - rebote, altura_granjera, direccion, rotacion, pose.alpha, 1.0f);
-    
-    // lagrimas de la granjera
-    if (llorando){
-        float escala = altura_granjera / (Dib_granjera.coord_max_y - Dib_granjera.coord_min_y + 1);
-        float centro_x = (Dib_granjera.coord_min_x + Dib_granjera.coord_max_x + 1) / 2.0f;
-        float ojos[2] ={22.0f, 27.0f};
-        int ojo, gota;
-
-        glBegin(GL_QUADS);
-        for (ojo = 0; ojo < 2; ojo++){
-            float ojo_x = pose.x + (ojos[ojo] - centro_x) * escala;
-            float ojo_y = PIES_Y - (Dib_granjera.coord_max_y + 1 - 28.0f) * escala;
-
-            for (gota = 0; gota < 3; gota++){
-                float progreso = tiempo * 1.3f + gota / 3.0f + ojo * 0.2f;
-                progreso = progreso - (int)progreso;
-
-                glColor4f(0.45f, 0.75f, 1.0f, 1.0f);
-                Dib_Rectangulo(ojo_x, ojo_y + 0.5f + progreso * 5.0f, 0.8f, 1.1f);
-            }
-        }
-        glEnd();
-    }
+// dibuja la granjera utilizando granjera_OG.h
+static void dibujar_granjera_animada(Pose pose){
+    if (!pose.visible) return;
+    dibujar_granjera(pose, 0);
 }
 
-// Chorro de agua de la granjera hacia la planta
+// chorro de agua de la granjera hacia la planta
 static void dibujar_riego(float x_granjera){
-    float origen_x = x_granjera + 3.0f;  // pos horizontal donde sale el agua
-    float origen_y = PIES_Y - altura_granjera * 0.62f;     // altura donde sale el agua
-    float destino_x = PLANTA_X;   // pos horizontal de la planta
-    float destino_y = PIES_Y - altura_planta * 0.72f;      // altura donde llega el agua
+    float origen_x = x_granjera + 3.0f;
+    float origen_y = PIES_Y - altura_granjera_animacion * 0.62f;
+    float destino_x = PLANTA_X;
+    float destino_y = PIES_Y - altura_planta * 0.72f;
     int indice;
 
     // dibuja una linea que conecta la granjera con la planta
@@ -449,12 +644,17 @@ static void dibujar_riego(float x_granjera){
         progreso = progreso - (int)progreso;
 
         glColor4f(0.40f, 0.78f, 1.0f, 0.95f);
-        Dib_Rectangulo(origen_x + (destino_x - origen_x) * progreso, origen_y + (destino_y - origen_y) * progreso + sinf(progreso * PI) * 2.0f, 1.0f, 2.0f);
+        Dib_Rectangulo(
+            origen_x + (destino_x - origen_x) * progreso,
+            origen_y + (destino_y - origen_y) * progreso + sinf(progreso * PI) * 2.0f,
+            1.0f,
+            2.0f
+        );
     }
     glEnd();
 }
 
-// dibuja la planta con un pequeño rebote cuando está caminando
+// dibuja la planta con un pequeño rebote cuando esta caminando
 static void dibujar_planta(float x, float y, float alpha, int caminando, float alto){
     float rebote = 0.0f;
 
@@ -463,6 +663,7 @@ static void dibujar_planta(float x, float y, float alpha, int caminando, float a
         if (rebote < 0.0f) rebote = -rebote;
         rebote = rebote * 1.2f;
     }
+
     dibujar_InfoDibujos(&Dib_planta, x, y - rebote, alto, 1.0f, 0.0f, alpha, 1.0f);
 }
 
@@ -490,25 +691,26 @@ static void dibujar_planta_muerta(void){
     float ancho = Dib_planta.coord_max_x - Dib_planta.coord_min_x + 1;
     float alto = Dib_planta.coord_max_y - Dib_planta.coord_min_y + 1;
     float escala = altura_planta / alto;
+
     ancho = ancho * escala;
     float y = PIES_Y - ancho * 0.5f;
 
     dibujar_InfoDibujos(&Dib_planta, MUERTA_X, y, altura_planta, 1.0f, -90.0f, 1.0f, 1.0f);
 }
 
-// La granjera sale a recoger plantas
+// la granjera sale a recoger plantas
 static void dibujar_viaje(float inicio, float fin){
     Pose pose = ida_y_vuelta(inicio, fin, PUERTA_X, X_FUERA);
 
-    dibujar_granjera(pose, 0);
+    dibujar_granjera_animada(pose);
 
     // al regresar viene cargando 2 plantas
     if (pose.visible && pose.fase == FASE_VUELTA){
         dibujar_plantas_cargadas(pose);
-    } 
+    }
 }
 
-// aparece ejercito de plantas v zombies
+// aparece ejercito de plantas vs zombies
 static void dibujar_ejercitos(void) {
     int i, fila, col;
     float salida_zom = porcentaje_escena(ZOMBIES_EJ_INICIO, ZOMBIES_EJ_FIN);
@@ -535,19 +737,20 @@ static void dibujar_ejercitos(void) {
             }
         }
     }
-    dibujar_granjera(caminar(GRANJERA_EJ_INICIO, GRANJERA_EJ_FIN, X_ENTRADA, GRANJERA_EJ_X, 0), 0);
+
+    dibujar_granjera_animada(caminar(GRANJERA_EJ_INICIO, GRANJERA_EJ_FIN, X_ENTRADA, GRANJERA_EJ_X, 0));
 }
 
-// escena img VS 
+// escena img VS
 static void dibujar_escena_vs(void){
     float pies = ESCENA_FILAS * 0.70f;
-    float entrada = calcular_transparencia(VS_INICIO, VS_INICIO, 0); // aparece desde el negro
-    float alpha = 1.0f - porcentaje_escena(VS_DESV_INICIO, VS_DESV_FIN); // transparencia
+    float entrada = calcular_transparencia(VS_INICIO, VS_INICIO, 0);
+    float alpha = 1.0f - porcentaje_escena(VS_DESV_INICIO, VS_DESV_FIN);
 
-    // Fondo, patio.png toda la escena
+    // fondo, patio.png toda la escena
     dibujar_imagen(textura_patio, ESCENA_COLUM * 0.5f, ESCENA_FILAS * 0.5f, ESCENA_COLUM, ESCENA_FILAS, 1.0f);
 
-    //  img planta (izquierda) y zombie (derecha) vs (centro)
+    // img planta (izquierda) y zombie (derecha) vs (centro)
     dibujar_InfoDibujos(&Dib_planta, ESCENA_COLUM * 0.22f, pies, altura_planta * 7.0f, 1.0f, 0.0f, alpha, 1.0f);
     dibujar_InfoDibujos(&Dib_zombie, ESCENA_COLUM * 0.78f, pies, altura_zombie * 5.0f, -1.0f, 0.0f, alpha, 1.0f);
     dibujar_imagen(textura_vs, ESCENA_COLUM * 0.5f, ESCENA_FILAS * 0.5f, VS_TAM, VS_TAM, alpha);
@@ -555,7 +758,8 @@ static void dibujar_escena_vs(void){
     cubrir(0.0f, 0.0f, 0.0f, 1.0f - entrada);
 }
 
-//  DIBUJO DE TODA LA ESCENA
+
+// DIBUJO DE TODA LA ESCENA
 
 static void display(void){
     const float *manos = manos1;
@@ -563,6 +767,7 @@ static void display(void){
     int n_manos = 0, zombies = 0, dialogo = 0, llora = 0;
     Pose pose;
     int indice;
+
     glClear(GL_COLOR_BUFFER_BIT);
     glLoadIdentity();
 
@@ -571,7 +776,8 @@ static void display(void){
         float p = porcentaje_escena(INTRO_LOGO_INICIO, INTRO_LOGO_FIN);
         float alto_logo;
 
-        alto_logo = LOGO_ALTO * (1.0f + (INTRO_LOGO_ZOOM - 1.0f) * (1.0f - p)); // tam del logo, grande a chico
+        alto_logo = LOGO_ALTO * (1.0f + (INTRO_LOGO_ZOOM - 1.0f) * (1.0f - p));
+
         dibujar_InfoDibujos(&Dib_mano, ESCENA_COLUM * 0.5f, INTRO_MANO_Y, INTRO_MANO_ALTO, 1.0f, 0.0f, 1.0f, porcentaje_escena(INTRO_MANO_INICIO, INTRO_MANO_INICIO + INTRO_MANO_CRECE));
 
         if (tiempo >= INTRO_LOGO_INICIO){
@@ -581,6 +787,8 @@ static void display(void){
         if (tiempo >= INTRO_FIN - INTRO_NEGRO){
             cubrir(0.0f, 0.0f, 0.0f, porcentaje_escena(INTRO_FIN - INTRO_NEGRO, INTRO_FIN));
         }
+
+        dibujar_botones();
         glutSwapBuffers();
         return;
     }
@@ -628,36 +836,37 @@ static void display(void){
     }
 
     zombies = en_tiempo(PARPADEO_INICIO, TRUENO2_INICIO);
+
     // sonidos de las escenas
     if (!sono_intro && tiempo >= INTRO_MANO_INICIO){
         sono_intro = 1;
-        sonido("zombies.wav");
+        sonido("../../assets/zombies.wav");
     }
 
     if (!sono_trueno1 && tiempo >= TRUENO1_INICIO){
         sono_trueno1 = 1;
         if (audio_ok) ma_sound_set_volume(&musica, 0.10f);
-        sonido("trueno.wav");
+        sonido("../../assets/trueno.wav");
     }
 
     if (!sono_zombies1 && tiempo >= MANO1_INICIO){
         sono_zombies1 = 1;
-        sonido("zombies.wav");
+        sonido("../../assets/zombies.wav");
     }
 
     if (!sono_zombies2 && tiempo >= MANOS5_INICIO){
         sono_zombies2 = 1;
-        sonido("zombies.wav");
+        sonido("../../assets/zombies.wav");
     }
 
     if (!sono_trueno3 && tiempo >= PARPADEO_INICIO){
         sono_trueno3 = 1;
-        sonido("trueno.wav");
+        sonido("../../assets/trueno.wav");
     }
 
     if (!sono_trueno2 && tiempo >= TRUENO2_INICIO){
         sono_trueno2 = 1;
-        sonido("trueno.wav");
+        sonido("../../assets/trueno.wav");
     }
 
     if (en_tiempo(RELAMP_INICIO, RELAMP_FIN)){
@@ -667,18 +876,18 @@ static void display(void){
 
         if (numero > sono_relampagos){
             sono_relampagos = numero;
-            sonido("trueno.wav");
+            sonido("../../assets/trueno.wav");
         }
     }
 
     if (!sono_zombies3 && tiempo >= MANOS_EJ_INICIO){
         sono_zombies3 = 1;
-        sonido("zombies.wav");
+        sonido("../../assets/zombies.wav");
     }
 
     if (!sono_trueno4 && tiempo >= ZOMBIES_EJ_INICIO){
         sono_trueno4 = 1;
-        sonido("trueno.wav");
+        sonido("../../assets/trueno.wav");
     }
 
     // dibujar casa
@@ -717,6 +926,7 @@ static void display(void){
         dibujar_planta_muerta();
         dibujar_sangre();
     }
+
     // plantas nuevas
     if (tiempo >= LLANTO_INICIO && tiempo < BATALLA_INICIO){
         dibujar_plantas_nuevas();
@@ -731,12 +941,12 @@ static void display(void){
 
     // granjera entrando a la casa
     if (en_tiempo(ENTRA_INICIO, ENTRA_FIN)){
-        dibujar_granjera(caminar(ENTRA_INICIO, ENTRA_FIN, X_ENTRADA, PUERTA_X, 1), 0);
+        dibujar_granjera_animada(caminar(ENTRA_INICIO, ENTRA_FIN, X_ENTRADA, PUERTA_X, 1));
     }
 
     // la granjera lleva la planta desde la puerta hasta el lugar donde la va a sembrar
     if (en_tiempo(SIEMBRA_INICIO, SIEMBRA_FIN)){
-        dibujar_granjera(ida_y_vuelta(SIEMBRA_INICIO, SIEMBRA_FIN, PUERTA_X, PLANTA_X), 0);
+        dibujar_granjera_animada(ida_y_vuelta(SIEMBRA_INICIO, SIEMBRA_FIN, PUERTA_X, PLANTA_X));
     }
 
     // granjera recogiendo plantas
@@ -750,7 +960,7 @@ static void display(void){
 
         if (dentro_del_periodo < RIEGO_DURACION){
             pose = ida_y_vuelta(inicio_riego, inicio_riego + RIEGO_DURACION, PUERTA_X, PLANTA_X - 8.0f);
-            dibujar_granjera(pose, 0);
+            dibujar_granjera_animada(pose);
 
             if (pose.visible && pose.fase == FASE_PARADA) dibujar_riego(pose.x);
         }
@@ -758,7 +968,7 @@ static void display(void){
 
     // granjera va y recoge la planta despues del sonido del zombie
     if (en_tiempo(REVISA_INICIO, REVISA_FIN)){
-        dibujar_granjera(ida_y_vuelta(REVISA_INICIO, REVISA_FIN, PUERTA_X, PLANTA_X), 0);
+        dibujar_granjera_animada(ida_y_vuelta(REVISA_INICIO, REVISA_FIN, PUERTA_X, PLANTA_X));
     }
 
     // granjera llorando junto a la planta muerta
@@ -766,7 +976,7 @@ static void display(void){
         pose = caminar(LLANTO_INICIO, LLANTO_LLEGA, PUERTA_X, PLANTA_X - 14.0f, 0);
         llora = (tiempo >= LLANTO_LLEGA);
         dialogo = (tiempo >= DIALOGO_INICIO);
-        dibujar_granjera(pose, llora);
+        dibujar_granjera_animada(pose);
     }
 
     // ejercito de plantas y zombies
@@ -774,8 +984,8 @@ static void display(void){
         dibujar_ejercitos();
     }
 
-    // oscurecer la escena antes de dibujar el sol o la luna
-    cubrir(0.05f, 0.08f, 0.30f, oscuridad_cielo);
+    // aplica la luz ambiental y difusa solo al rectangulo que cubre la escena
+    cubrir_con_luz(0.55f * oscuridad_cielo);
 
     // dibujar sol o luna y su resplandor
     float progreso = (angulo < PI) ? angulo / PI : (angulo - PI) / PI;
@@ -839,17 +1049,21 @@ static void display(void){
         dibujar_escena_vs();
     }
 
+    dibujar_botones();
     glutSwapBuffers();
 }
 
-// Cada 16 milisegundos avanza el tiempo, mueve la lluvia y redibuja
+// cada 16 milisegundos avanza el tiempo, mueve la lluvia y redibuja
 static void temporizador(int valor){
     float delta = 0.016f;
-    tiempo = tiempo + delta;
-    mover_lluvia(delta);
 
-    // Al terminar el desvanecimiento (queda solo el patio) se lanza el combate
-    if (!combate_lanzado && tiempo >= COMBATE_INICIO){
+    if (!pausado){
+        tiempo = tiempo + delta;
+        mover_lluvia(delta);
+    }
+
+    // al terminar el desvanecimiento (queda solo el patio) se lanza el combate
+    if (!pausado && !combate_lanzado && tiempo >= COMBATE_INICIO){
         combate_lanzado = 1;
         lanzar_combate();
     }
@@ -875,10 +1089,12 @@ static void reshape(int ancho, int alto){
     if ((float)ancho / alto >= aspecto){
         ancho_area = (int)(alto * aspecto);
         alto_area = alto;
-    } else{
+    }
+    else{
         ancho_area = ancho;
         alto_area = (int)(ancho / aspecto);
     }
+
     glViewport((ancho - ancho_area) / 2, (alto - alto_area) / 2, ancho_area, alto_area);
 
     glOrtho(0, ESCENA_COLUM, ESCENA_FILAS, 0, -1, 1);
@@ -886,29 +1102,50 @@ static void reshape(int ancho, int alto){
     glLoadIdentity();
 }
 
-// conf generales
+// configuraciones generales
 static void Init(void){
     int indice;
+
+    // valores de la luz ambiental, difusa y direccion
+    GLfloat luz_ambiental[] = {0.35f, 0.40f, 0.65f, 1.0f};
+    GLfloat luz_difusa[] = {0.45f, 0.55f, 1.0f, 1.0f};
+    GLfloat direccion_luz[] = {0.0f, 0.0f, 1.0f, 0.0f};
 
     glClearColor(0, 0, 0, 1);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
-    // carga las imagenes del sol, la luna, el VS, el patio y el logo de la intro
-    textura_sol = SOIL_load_OGL_texture("sol_transparente.png", SOIL_LOAD_AUTO, SOIL_CREATE_NEW_ID, SOIL_FLAG_INVERT_Y);
-    textura_luna = SOIL_load_OGL_texture("luna_transparente.png", SOIL_LOAD_AUTO, SOIL_CREATE_NEW_ID, SOIL_FLAG_INVERT_Y);
-    textura_vs = SOIL_load_OGL_texture("vs.png", SOIL_LOAD_AUTO, SOIL_CREATE_NEW_ID, SOIL_FLAG_INVERT_Y);
-    textura_patio = SOIL_load_OGL_texture("patio.png", SOIL_LOAD_AUTO, SOIL_CREATE_NEW_ID, SOIL_FLAG_INVERT_Y);
-    textura_logo = SOIL_load_OGL_texture("logo_pvz.png", SOIL_LOAD_AUTO, SOIL_CREATE_NEW_ID, SOIL_FLAG_INVERT_Y | SOIL_FLAG_MIPMAPS);
+    // configura la luz, pero no la activa para los demas dibujos
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
 
-    // Posiciones iniciales de las gotas de lluvia
+    glLightfv(GL_LIGHT0, GL_AMBIENT, luz_ambiental);
+    glLightfv(GL_LIGHT0, GL_DIFFUSE, luz_difusa);
+    glLightfv(GL_LIGHT0, GL_POSITION, direccion_luz);
+
+    glDisable(GL_LIGHTING);
+    glDisable(GL_LIGHT0);
+
+    // carga las imagenes del sol, la luna, el VS, el patio y el logo de la intro
+    textura_sol = SOIL_load_OGL_texture("../../assets/sol_transparente.png", SOIL_LOAD_AUTO, SOIL_CREATE_NEW_ID, SOIL_FLAG_INVERT_Y);
+    textura_luna = SOIL_load_OGL_texture("../../assets/luna_transparente.png", SOIL_LOAD_AUTO, SOIL_CREATE_NEW_ID, SOIL_FLAG_INVERT_Y);
+    textura_vs = SOIL_load_OGL_texture("../../assets/vs.png", SOIL_LOAD_AUTO, SOIL_CREATE_NEW_ID, SOIL_FLAG_INVERT_Y);
+    textura_patio = SOIL_load_OGL_texture("../../assets/patio.png", SOIL_LOAD_AUTO, SOIL_CREATE_NEW_ID, SOIL_FLAG_INVERT_Y);
+    textura_logo = SOIL_load_OGL_texture("../../assets/logo_pvz.png", SOIL_LOAD_AUTO, SOIL_CREATE_NEW_ID, SOIL_FLAG_INVERT_Y | SOIL_FLAG_MIPMAPS);
+
+    imagenesInterfaz[0] = SOIL_load_OGL_texture("../../assets/btn_cerrar.png", SOIL_LOAD_AUTO, SOIL_CREATE_NEW_ID, SOIL_FLAG_INVERT_Y);
+    imagenesInterfaz[1] = SOIL_load_OGL_texture("../../assets/btn_pausar.png", SOIL_LOAD_AUTO, SOIL_CREATE_NEW_ID, SOIL_FLAG_INVERT_Y);
+    imagenesInterfaz[2] = SOIL_load_OGL_texture("../../assets/btn_reanudar.png", SOIL_LOAD_AUTO, SOIL_CREATE_NEW_ID, SOIL_FLAG_INVERT_Y);
+    imagenesInterfaz[3] = SOIL_load_OGL_texture("../../assets/btn_reiniciar.png", SOIL_LOAD_AUTO, SOIL_CREATE_NEW_ID, SOIL_FLAG_INVERT_Y);
+
+    // posiciones iniciales de las gotas de lluvia
     for (indice = 0; indice < GOTAS; indice++){
         gota_x[indice] = (float)(rand() % ESCENA_COLUM);
         gota_y[indice] = (float)(rand() % ESCENA_FILAS);
         gota_v[indice] = 140.0f + rand() % 80;
     }
 
-    // Posiciones de la sangre
+    // posiciones de la sangre
     for (indice = 0; indice < GOTAS_SANGRE; indice++){
         sangre_x[indice] = MUERTA_X - 10 + rand() % 20;
         sangre_y[indice] = PIES_Y - 8 + rand() % 10;
@@ -916,18 +1153,16 @@ static void Init(void){
 }
 
 
-
 int main(int argc, char **argv){
-    if (!cargar_puntoDib_granjera() || !cargar_puntoDib_zombie() || !cargar_puntoDib_mano() || !cargar_casa()) return 1;
+    if (!cargar_puntoDib_zombie() || !cargar_puntoDib_mano() || !cargar_casa() || !cargar_granjera()) return 1;
 
     cargar_puntoDib_planta();
 
-    copiar_puntos_dibujo(&Dib_granjera, puntoDib_granjera, sizeof(puntoDib_granjera[0]), total_puntoDib_granjera, coloreDib_granjera);
     copiar_puntos_dibujo(&Dib_zombie, puntoDib_zombie, sizeof(puntoDib_zombie[0]), total_puntoDib_zombie, coloreDib_zombie);
     copiar_puntos_dibujo(&Dib_mano, puntoDib_mano, sizeof(puntoDib_mano[0]), total_puntoDib_mano, coloreDib_mano);
     copiar_puntos_dibujo(&Dib_planta, puntoDib_planta, sizeof(puntoDib_planta[0]), total_puntoDib_planta, coloreDib_planta);
 
-    compilar_combate();   // compila la otra escena al inicio para que no se congele al final
+    compilar_combate();
 
     glutInit(&argc, argv);
     glutInitDisplayMode(GLUT_DOUBLE | GLUT_RGB);
@@ -935,12 +1170,14 @@ int main(int argc, char **argv){
     glutInitWindowPosition(0, 0);
     glutCreateWindow("Animacion - Casa Pixel Art");
     glutFullScreen();
-    
+
     Init();
     iniciar_audio();
 
     glutDisplayFunc(display);
     glutReshapeFunc(reshape);
+    glutMouseFunc(mouse_control);
+    glutKeyboardFunc(keyboard01);
 
     glutTimerFunc(16, temporizador, 0);
     glutMainLoop();

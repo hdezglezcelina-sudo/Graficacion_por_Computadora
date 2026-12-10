@@ -1,32 +1,5 @@
 // importar dibujos para la animacion
 
-// granjera
-#define main main_granjera
-#define colores coloreDib_granjera
-#define Punto Punto_granjera
-#define puntos puntoDib_granjera
-#define total_puntos total_puntoDib_granjera
-#define cargar_puntos cargar_puntoDib_granjera
-#define dibujar_punto dibujar_punto_granjera
-#define display display_granjera
-#define reshape reshape_granjera
-#define Init Init_granjera
-#include "GranjeraJugador_Pixel.c"
-#undef main
-#undef colores
-#undef Punto
-#undef puntos
-#undef total_puntos
-#undef cargar_puntos
-#undef dibujar_punto
-#undef display
-#undef reshape
-#undef Init
-#undef COLUMNAS
-#undef FILAS
-#undef MAX_PUNTOS
-#undef TOTAL_COLORES
-
 // zombie
 #define main main_zombie
 #define colores coloreDib_zombie
@@ -307,6 +280,7 @@ static float sangre_x[GOTAS_SANGRE], sangre_y[GOTAS_SANGRE];
 
 static float tiempo = 0.0f;
 static int ancho_ventana = 1600;
+static int pausado = 0;
 
 static const float manos1[] = {150.0f};
 static const float manos2[] = {96.0f, 112.0f, 144.0f, 160.0f, 176.0f};
